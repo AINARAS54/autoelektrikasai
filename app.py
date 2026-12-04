@@ -23,6 +23,8 @@ from decision_tree_engine import handle_decision_callback
 from decision_session import clear_decision_session
 from v36_history import history_menu, restore
 from multi_intent_engine import split_intents
+from technical_validation_engine import requires_evidence, verified_answer
+from diagnostic_continuation_engine import record_outcome
 from repair_history_engine import add_repairs
 from procedure_engine import answer_followup
 from unified_router import resolve_route
@@ -141,7 +143,7 @@ def fallback_ai_answer(text: str, ctx: dict) -> str:
     if not OPENAI_API_KEY or OpenAI is None:
         return "Parašykite daugiau informacijos apie automobilį, gedimą arba patikros rezultatą."
     system = """Tu esi profesionalus autoelektrikas. Atsakyk lietuviškai, praktiškai ir aiškiai.
-Nerodyk interneto nuorodų. Neišgalvok gamintojo meniu ar procedūrų.
+Atsakyk iki 150 žodžių. Vartotojo prielaidos nėra faktai. Nenurodyk nepatvirtintų modulių, kontaktų, meniu ar tikimybės procentų. Atskirai vertink atliktus remontus ir matavimus. Nekartok detalės keitimo be naujų įrodymų. Registracija, kodavimas ir programavimas nėra sinonimai.
 Griežtai laikykis automobilio profilio. Jei pavaros tipas nežinomas, nekonstatuok, kad automobilis neturi HV baterijos. Nesiūlyk starterio, generatoriaus,
 žvakių, ričių ar purkštukų, jei profilyje nurodyta, kad jų nėra."""
     try:
@@ -154,7 +156,7 @@ Griežtai laikykis automobilio profilio. Jei pavaros tipas nežinomas, nekonstat
             ],
             temperature=0.2,
         )
-        return res.output_text or "Nepavyko paruošti atsakymo."
+        return esc(res.output_text) or "Nepavyko paruošti atsakymo."
     except Exception:
         logger.exception("AI fallback failed")
         return "Nepavyko paruošti atsakymo. Parašykite daugiau automobilio duomenų arba gedimo požymių."
@@ -175,7 +177,7 @@ def handle_new_diagnostic(chat_id: str):
 
 @app.route("/", methods=["GET"])
 def health():
-    return jsonify({"status":"ok","service":"AutoElektrikas AI V36","architecture":"vehicle_profile_first","time":datetime.datetime.now(datetime.UTC).isoformat()})
+    return jsonify({"status":"ok","service":"AutoElektrikas AI V38","architecture":"vehicle_profile_first","time":datetime.datetime.now(datetime.UTC).isoformat()})
 
 @app.route("/telegram-webhook", methods=["POST"])
 def telegram_webhook():
@@ -292,6 +294,16 @@ def telegram_webhook():
         send_message(chat_id, vin_message(ctx.get("vehicle") or merged_vehicle, active_before_message), markup)
         return jsonify({"ok":True})
 
+    outcome = record_outcome(BASE_DIR, chat_id, text, ctx)
+    if outcome:
+        parts = ["📝 <b>Remonto rezultatas:</b> " + ("gedimas liko." if outcome == "unresolved" else "gedimas pašalintas.")]
+        if requires_evidence(text):
+            parts.append("Registracijos poreikis nėra patvirtinta gedimo priežastis." if outcome == "unresolved" else "")
+            parts.append(verified_answer(text, ctx))
+        if outcome == "unresolved":
+            parts.append("Kokius klaidų kodus ir matavimų rezultatus gavote po remonto?")
+        send_message(chat_id, "\n\n".join(filter(None, parts)), clean_menu())
+        return jsonify({"ok":True})
     repairs, questions = split_intents(text)
     if repairs:
         if not (ctx.get("vehicle") or {}).get("model"):
@@ -309,6 +321,9 @@ def telegram_webhook():
     # Matavimo ir patikros procedūros turi prioritetą prieš komponentų vietų
     # biblioteką. Pvz. „kaip patikrinti 12 V akumuliatorių“ yra procedūra,
     # o ne modelio specifinės komponento vietos užklausa.
+    if requires_evidence(text):
+        send_message(chat_id, verified_answer(text, ctx), clean_menu())
+        return jsonify({"ok":True})
     procedure_answer = answer_procedure(BASE_DIR, text, ctx)
     if procedure_answer:
         send_message(chat_id, procedure_answer, clean_menu())

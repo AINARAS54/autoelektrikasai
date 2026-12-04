@@ -118,12 +118,9 @@ def answer_followup(base_dir, question, ctx, repairs=()):
     repair_text = " ".join(repairs)
     query = question + (". Atliktas darbas: " + repair_text if repairs else "")
     registration = bool(re.search(r'registr|adapt|kodav|pririst', q))
-    if registration:
-        # Brand-only library entries do not establish model compatibility.
-        result = web_search_answer(query + ". Patikrink konkretaus modelio ir metų procedūros taikymą; pateik šaltinių nuorodas. Jei nepatvirtinta, nenurodyk meniu žingsnių.", {k: vehicle[k] for k in ("brand", "model", "year") if k in vehicle})
-        if result.get("ok") and result.get("answer"):
-            return esc(result["answer"])
-        return "Tikslios registravimo procedūros šiam automobiliui patvirtinti nepavyko."
+    from technical_validation_engine import requires_evidence, verified_answer
+    if requires_evidence(question):
+        return verified_answer(query, ctx)
     local = answer_procedure(base_dir, question, ctx)
     if local:
         return local

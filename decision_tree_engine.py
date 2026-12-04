@@ -121,7 +121,7 @@ def render_node(tree: dict, node_id: str, session: dict | None = None) -> str:
 
     if node_type == "result":
         probability = node.get("probability")
-        probability_txt = f"\n\n🎯 <b>Tikimybė:</b> ~{esc(probability)} %" if probability is not None else ""
+        probability_txt = ""
         fix = node.get("recommended_fix")
         fix_txt = f"\n\n🔧 <b>Rekomenduojami veiksmai:</b>\n{esc(fix)}" if fix else ""
         notes = node.get("notes") or []

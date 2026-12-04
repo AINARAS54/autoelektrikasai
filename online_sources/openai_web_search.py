@@ -27,6 +27,9 @@ def web_search_answer(query: str, vehicle: dict | None = None) -> dict:
         "vehicle": vehicle,
         "instruction": (
             "Ieškok patikimos automobilių techninės informacijos. "
+            "Pirmenybė gamintojo dokumentacijai. Patikrink modelį ir metus. "
+            "Jei šaltinis nepatvirtina konkretaus modulio ar meniu kelio, jo nenurodyk. "
+            "Atskirk hipotezes nuo faktų, registraciją nuo kodavimo. Iki 150 žodžių. "
             "Jei nerandi patikimo šaltinio, pasakyk, kad procedūra nepatvirtinta. "
             "Atsakyk lietuviškai. Nenaudok žodžio nulaužti/nulaužimas serviso atstatymui."
         ),
@@ -37,6 +40,7 @@ def web_search_answer(query: str, vehicle: dict | None = None) -> dict:
         response = client.responses.create(
             model=model,
             tools=[{"type": "web_search_preview"}],
+            tool_choice="required",
             input=[
                 {
                     "role": "system",
@@ -46,7 +50,14 @@ def web_search_answer(query: str, vehicle: dict | None = None) -> dict:
             ],
 
         )
-        return {"ok": True, "source": "OpenAI web_search", "answer": response.output_text}
+        sources = []
+        for item in response.output:
+            for content in getattr(item, "content", []) or []:
+                for annotation in getattr(content, "annotations", []) or []:
+                    url = getattr(annotation, "url", "")
+                    if getattr(annotation, "type", "") == "url_citation" and url.startswith("https://") and url not in [x["url"] for x in sources]:
+                        sources.append({"url": url})
+        return {"ok": bool(sources), "sources": sources, "answer": response.output_text}
 
     except Exception as exc:
         logger.exception("OpenAI web search failed")

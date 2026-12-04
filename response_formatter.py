@@ -3,7 +3,7 @@ import re
 def clean_telegram_text(text: str) -> str:
     text = text or ""
     text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
-    text = re.sub(r"https?://\S+", "", text)
+
     text = re.sub(r"\([a-zA-Z0-9.-]+\.[a-zA-Z]{2,}[^)]*\)", "", text)
     text = text.replace("**", "").replace("__", "").replace("`", "")
     text = re.sub(r"^\s{0,3}#{1,6}\s*", "", text, flags=re.MULTILINE)

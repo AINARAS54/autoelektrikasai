@@ -215,8 +215,7 @@ def archived_diagnostics_summary(base_dir: Path, chat_id: str, limit: int = 10) 
         line = f"• <b>{esc_history(date)}</b> — {esc_history(label)}\n  {esc_history(title)}"
         if conclusion:
             line += f"\n  Rezultatas: {esc_history(conclusion[:140])}"
-        if probability is not None:
-            line += f"\n  Tikimybė: ~{esc_history(probability)} %"
+
         items.append((saved_at, line))
 
     if not items:
