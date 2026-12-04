@@ -107,3 +107,28 @@ def answer_procedure(base_dir: Path, text: str, ctx: dict) -> str | None:
     if local:
         return format_procedure(local, ctx)
     return None
+
+
+def answer_followup(base_dir, question, ctx, repairs=()):
+    from multi_intent_engine import norm
+    from online_sources.openai_web_search import web_search_answer
+    import re
+    q = norm(question)
+    vehicle = ctx.get("vehicle") or {}
+    repair_text = " ".join(repairs)
+    query = question + (". Atliktas darbas: " + repair_text if repairs else "")
+    registration = bool(re.search(r'registr|adapt|kodav|pririst', q))
+    if registration:
+        # Brand-only library entries do not establish model compatibility.
+        result = web_search_answer(query + ". Patikrink konkretaus modelio ir metų procedūros taikymą; pateik šaltinių nuorodas. Jei nepatvirtinta, nenurodyk meniu žingsnių.", {k: vehicle[k] for k in ("brand", "model", "year") if k in vehicle})
+        if result.get("ok") and result.get("answer"):
+            return esc(result["answer"])
+        return "Tikslios registravimo procedūros šiam automobiliui patvirtinti nepavyko."
+    local = answer_procedure(base_dir, question, ctx)
+    if local:
+        return local
+    if re.search(r'kaip|kur|procedur', q):
+        result = web_search_answer(query, {k: vehicle[k] for k in ("brand", "model", "year") if k in vehicle})
+        if result.get("ok") and result.get("answer"):
+            return esc(result["answer"])
+    return None

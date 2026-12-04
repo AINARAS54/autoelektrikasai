@@ -44,7 +44,7 @@ def web_search_answer(query: str, vehicle: dict | None = None) -> dict:
                 },
                 {"role": "user", "content": json.dumps(prompt, ensure_ascii=False)},
             ],
-            temperature=0.1,
+
         )
         return {"ok": True, "source": "OpenAI web_search", "answer": response.output_text}
 

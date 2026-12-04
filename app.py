@@ -21,7 +21,10 @@ from service_engine import answer_service
 from vision_engine import handle_vehicle_photo
 from decision_tree_engine import handle_decision_callback
 from decision_session import clear_decision_session
-from v36_history import history_menu, restore, repair_message, add_repair
+from v36_history import history_menu, restore
+from multi_intent_engine import split_intents
+from repair_history_engine import add_repairs
+from procedure_engine import answer_followup
 from unified_router import resolve_route
 from vehicle_profile_engine import get_vehicle_profile, profile_summary
 from component_info_engine import answer_component, component_keyboard
@@ -289,12 +292,18 @@ def telegram_webhook():
         send_message(chat_id, vin_message(ctx.get("vehicle") or merged_vehicle, active_before_message), markup)
         return jsonify({"ok":True})
 
-    if repair_message(text):
+    repairs, questions = split_intents(text)
+    if repairs:
         if not (ctx.get("vehicle") or {}).get("model"):
-            send_message(chat_id, "Pasirinkite ankstesnę diagnostiką arba nurodykite automobilį, kad galėtume įrašyti remontą.", history_menu(BASE_DIR, chat_id, clean_menu()))
+            send_message(chat_id, "Pasirinkite ankstesnę diagnostiką arba nurodykite automobilį.", history_menu(BASE_DIR, chat_id, clean_menu()))
             return jsonify({"ok":True})
-        ctx = add_repair(BASE_DIR, chat_id, text)
-        send_message(chat_id, "🚗 <b>"+esc(vehicle_label(ctx.get("vehicle") or {}))+"</b>\n\n📝 Atliktas remontas įrašytas.\n"+esc(text)+"\n\nAr po remonto gedimas išnyko?", clean_menu())
+        ctx = add_repairs(BASE_DIR, chat_id, repairs)
+        parts = ["🚗 <b>" + esc(vehicle_label(ctx.get("vehicle") or {})) + "</b>", "📝 <b>Atliktas remontas įrašytas.</b>\n" + "\n".join(esc(r) for r in repairs)]
+        for question in questions:
+            answer = answer_followup(BASE_DIR, question, ctx, repairs)
+            parts.append(answer or esc(fallback_ai_answer(question, ctx)))
+        parts.append("Ar po remonto gedimas išnyko?")
+        send_message(chat_id, "\n\n".join(parts), clean_menu())
         return jsonify({"ok":True})
 
     # Matavimo ir patikros procedūros turi prioritetą prieš komponentų vietų
