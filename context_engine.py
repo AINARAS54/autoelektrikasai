@@ -1,3 +1,4 @@
+import persistent_store as store
 import json, re, datetime
 from pathlib import Path
 from vehicle_engine import detect_vehicle
@@ -15,25 +16,21 @@ def context_path(base_dir: Path, chat_id: str) -> Path:
 
 def load_context(base_dir: Path, chat_id: str) -> dict:
     p = context_path(base_dir, chat_id)
-    if not p.exists():
-        return default_context()
-    try:
-        data = json.loads(p.read_text(encoding="utf-8"))
-        data.setdefault("vehicle", {})
-        data.setdefault("measurements", {})
-        data.setdefault("history", [])
-        return data
-    except Exception:
-        return default_context()
+    data = store.read(p) or default_context()
+    for key, value in default_context().items():
+        data.setdefault(key, value)
+    return data
 
 def save_context(base_dir: Path, chat_id: str, ctx: dict) -> dict:
-    context_path(base_dir, chat_id).write_text(json.dumps(ctx, ensure_ascii=False, indent=2), encoding="utf-8")
+    store.write(context_path(base_dir, chat_id), ctx)
+    if ctx.get("last_completed_case_id"):
+        snapshot = dict(ctx, case_id=ctx["last_completed_case_id"], status="completed")
+        store.write(_archive_dir(base_dir) / (ctx["last_completed_case_id"] + ".json"), snapshot)
     return ctx
 
 def clear_context(base_dir: Path, chat_id: str):
     p = context_path(base_dir, chat_id)
-    if p.exists():
-        p.unlink()
+    store.delete(p)
 
 
 def _archive_dir(base_dir: Path) -> Path:
@@ -66,9 +63,7 @@ def save_completed_diagnostic(base_dir: Path, chat_id: str, result: dict) -> str
     snapshot["status"] = "completed"
     snapshot["diagnostic_result"] = result
 
-    _archive_dir(base_dir).joinpath(f"{case_id}.json").write_text(
-        json.dumps(snapshot, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
+    store.write(_archive_dir(base_dir) / f"{case_id}.json", snapshot)
 
     ctx["diagnostic_completed"] = True
     ctx["last_completed_case_id"] = case_id
@@ -96,7 +91,7 @@ def archive_context(base_dir: Path, chat_id: str):
     ctx["case_id"] = case_id
     ctx["archived_at"] = now.isoformat()
     ctx.setdefault("status", "incomplete")
-    (d / f"{case_id}.json").write_text(json.dumps(ctx, ensure_ascii=False, indent=2), encoding="utf-8")
+    store.write(d / f"{case_id}.json", ctx)
     clear_context(base_dir, chat_id)
     return case_id
 
@@ -203,16 +198,9 @@ def archived_diagnostics_summary(base_dir: Path, chat_id: str, limit: int = 10) 
     """Return completed and manually archived diagnostics for this chat."""
     archive_dir = Path(base_dir) / "cases_archive"
     safe_id = _safe_chat_id(chat_id)
-    if not archive_dir.exists():
-        return "📂 <b>Ankstesnės diagnostikos</b>\n\nIšsaugotų diagnostikų dar nėra."
 
     items = []
-    for path in archive_dir.glob(f"*-{safe_id}.json"):
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except Exception:
-            continue
-
+    for data in store.archives(archive_dir, safe_id).values():
         vehicle = data.get("vehicle") if isinstance(data.get("vehicle"), dict) else {}
         label_parts = [vehicle.get("brand"), vehicle.get("model"), vehicle.get("year")]
         label = " ".join(str(x) for x in label_parts if x) or "Automobilis nenurodytas"

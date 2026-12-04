@@ -1,3 +1,4 @@
+import persistent_store as store
 import json
 import datetime
 from pathlib import Path
@@ -15,19 +16,13 @@ def session_path(base_dir: Path, chat_id: str) -> Path:
 
 def load_decision_session(base_dir: Path, chat_id: str) -> dict | None:
     path = session_path(base_dir, chat_id)
-    if not path.exists():
-        return None
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
-        return None
+    return store.read(path)
 
 def save_decision_session(base_dir: Path, chat_id: str, data: dict) -> dict:
     data["updated_at"] = datetime.datetime.now(datetime.UTC).isoformat()
-    session_path(base_dir, chat_id).write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    store.write(session_path(base_dir, chat_id), data)
     return data
 
 def clear_decision_session(base_dir: Path, chat_id: str):
     path = session_path(base_dir, chat_id)
-    if path.exists():
-        path.unlink()
+    store.delete(path)

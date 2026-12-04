@@ -17,7 +17,7 @@ def infer_platform(vehicle: dict) -> str:
         return "EV"
     if any(x in model for x in ["hybrid","phev","plug-in"]):
         return "HYBRID"
-    return "ICE"
+    return "UNKNOWN"
 
 def _load(path: Path):
     try:
@@ -43,7 +43,7 @@ def get_vehicle_profile(base_dir: Path, ctx: dict) -> dict:
             if profile:
                 profile["_source_file"] = str(p)
                 break
-    profile = profile or dict(DEFAULTS[platform])
+    profile = profile or dict(DEFAULTS.get(platform, {"platform": "UNKNOWN"}))
     profile["platform"] = profile.get("platform") or platform
     profile["vehicle"] = vehicle
     profile["vehicle_label"] = vehicle_label(vehicle)

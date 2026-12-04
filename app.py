@@ -21,6 +21,7 @@ from service_engine import answer_service
 from vision_engine import handle_vehicle_photo
 from decision_tree_engine import handle_decision_callback
 from decision_session import clear_decision_session
+from v36_history import history_menu, restore, repair_message, add_repair
 from unified_router import resolve_route
 from vehicle_profile_engine import get_vehicle_profile, profile_summary
 from component_info_engine import answer_component, component_keyboard
@@ -132,11 +133,13 @@ def component_keyboard_or_menu(ctx: dict):
 
 def fallback_ai_answer(text: str, ctx: dict) -> str:
     profile = get_vehicle_profile(BASE_DIR, ctx)
+    if not (ctx.get("vehicle") or {}).get("model"):
+        return "Nurodykite automobilio markę, modelį ir metus arba atidarykite ankstesnę diagnostiką."
     if not OPENAI_API_KEY or OpenAI is None:
         return "Parašykite daugiau informacijos apie automobilį, gedimą arba patikros rezultatą."
     system = """Tu esi profesionalus autoelektrikas. Atsakyk lietuviškai, praktiškai ir aiškiai.
 Nerodyk interneto nuorodų. Neišgalvok gamintojo meniu ar procedūrų.
-Griežtai laikykis automobilio profilio. Nesiūlyk starterio, generatoriaus,
+Griežtai laikykis automobilio profilio. Jei pavaros tipas nežinomas, nekonstatuok, kad automobilis neturi HV baterijos. Nesiūlyk starterio, generatoriaus,
 žvakių, ričių ar purkštukų, jei profilyje nurodyta, kad jų nėra."""
     try:
         client = OpenAI(api_key=OPENAI_API_KEY)
@@ -169,7 +172,7 @@ def handle_new_diagnostic(chat_id: str):
 
 @app.route("/", methods=["GET"])
 def health():
-    return jsonify({"status":"ok","service":"AutoElektrikas AI V34","architecture":"vehicle_profile_first","time":datetime.datetime.now(datetime.UTC).isoformat()})
+    return jsonify({"status":"ok","service":"AutoElektrikas AI V36","architecture":"vehicle_profile_first","time":datetime.datetime.now(datetime.UTC).isoformat()})
 
 @app.route("/telegram-webhook", methods=["POST"])
 def telegram_webhook():
@@ -202,8 +205,18 @@ def telegram_webhook():
         if data in {"new_case", "new_diagnostic"}:
             handle_new_diagnostic(chat_id)
             return jsonify({"ok":True})
+        if data.startswith("open:"):
+            ctx = restore(BASE_DIR, chat_id, data[5:])
+            if ctx:
+                clear_decision_session(BASE_DIR, chat_id)
+                result = ctx.get("diagnostic_result") or {}
+                repairs = "\n".join(esc(r.get("text")) for r in ctx.get("repairs", []))
+                send_message(chat_id, "🚗 <b>"+esc(vehicle_label(ctx.get("vehicle") or {}))+"</b>\n"+esc(result.get("text"))+"\n"+repairs+"\n\nDiagnostika atidaryta. Įveskite naujus matavimus arba atliktus darbus.", clean_menu())
+            else:
+                send_message(chat_id, "Diagnostika nerasta.", clean_menu())
+            return jsonify({"ok":True})
         if data == "diagnostic_history":
-            send_message(chat_id, archived_diagnostics_summary(BASE_DIR, chat_id), clean_menu())
+            send_message(chat_id, archived_diagnostics_summary(BASE_DIR, chat_id), history_menu(BASE_DIR, chat_id, clean_menu()))
             return jsonify({"ok":True})
         send_message(chat_id, "Pasirinkimas neatpažintas.")
         return jsonify({"ok":True})
@@ -274,6 +287,14 @@ def telegram_webhook():
         ctx = update_context(BASE_DIR, chat_id, "VIN susietas", {"vehicle": merged_vehicle})
         markup = component_keyboard_or_menu(ctx) if active_before_message else clean_menu()
         send_message(chat_id, vin_message(ctx.get("vehicle") or merged_vehicle, active_before_message), markup)
+        return jsonify({"ok":True})
+
+    if repair_message(text):
+        if not (ctx.get("vehicle") or {}).get("model"):
+            send_message(chat_id, "Pasirinkite ankstesnę diagnostiką arba nurodykite automobilį, kad galėtume įrašyti remontą.", history_menu(BASE_DIR, chat_id, clean_menu()))
+            return jsonify({"ok":True})
+        ctx = add_repair(BASE_DIR, chat_id, text)
+        send_message(chat_id, "🚗 <b>"+esc(vehicle_label(ctx.get("vehicle") or {}))+"</b>\n\n📝 Atliktas remontas įrašytas.\n"+esc(text)+"\n\nAr po remonto gedimas išnyko?", clean_menu())
         return jsonify({"ok":True})
 
     # Matavimo ir patikros procedūros turi prioritetą prieš komponentų vietų
