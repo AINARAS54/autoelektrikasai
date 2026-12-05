@@ -8,9 +8,11 @@ def path_for(query,vehicle):
 def lookup(query,vehicle):
     try:
         item=persistent_store.read(path_for(query,vehicle))
-        if item and time.time()-item.get('saved_at',0)<30*86400 and item.get('reviewed') and item.get('ok'): return item
+        if item and time.time()-item.get('saved_at',0)<30*86400 and item.get('reviewed') and item.get('ok') and item.get('validation_version')=='39.2': return item
     except Exception: log.warning('[V39] Knowledge read failed')
 def save(query,vehicle,result):
-    if not result.get('reviewed') or not result.get('ok'): return
-    try: persistent_store.write(path_for(query,vehicle),dict(result,saved_at=time.time()))
+    if not result.get('reviewed') or not result.get('ok') or result.get('validation_version')!='39.2': return
+    try:
+        persistent_store.write(path_for(query,vehicle),dict(result,saved_at=time.time()))
+        log.info('[V39.2] Knowledge saved')
     except Exception: log.warning('[V39] Knowledge write failed')
