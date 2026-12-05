@@ -31,14 +31,15 @@ def research(client,model,query,vehicle):
         verdict,second=review(client,model,query,vehicle,answer,sources)
         second_sources=sources_from(second)
         if verdict.get('approved') is not True or not second_sources:
-            return {'ok':False,'sources':second_sources,'answer':''}
+            log.warning('[V39.1] Review not approved or missing citations; primary sources=%s review sources=%s',len(sources),len(second_sources))
+            return {'ok':False,'sources':second_sources or sources,'answer':''}
         answer=verdict.get('answer',''); sources=second_sources; reviewed=True
     result={'ok':bool(answer),'answer':answer,'sources':sources,'reviewed':reviewed}
     if reviewed and all(vehicle.get(k) for k in ('brand','model','year')) and any(s['tier']=='high' for s in sources) and not re.search(r'\bvin\b|gedimas liko|pakeiciau',query.casefold()): save(query,vehicle,result)
     log.info('[V39] Search complete: sources=%s reviewed=%s',len(sources),reviewed)
     return result
 def format_result(result):
-    if not result.get('ok'): return 'Tikslios procedūros patvirtinti nepavyko.'
+    if not result.get('ok'): return 'Tikslios procedūros patvirtinti nepavyko. Rasta informacija nepraėjo patikros arba nepakanka šaltinių.'
     links=[]
     for s in result.get('sources',[])[:5]:
         links.append('<a href="'+escape(s['url'],quote=True)+'">'+escape(s.get('name') or urlsplit(s['url']).hostname or 'Šaltinis')+'</a>')
