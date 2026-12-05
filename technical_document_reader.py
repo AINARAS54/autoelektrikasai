@@ -42,13 +42,16 @@ def enrich(sources,limit=5):
     out=[dict(s) for s in sources]; seen={s['url'] for s in out}; queue=list(out); count=0
     for s in queue:
         if count>=limit: break
-        if not allowed(s['url']) or s.get('document_text'): continue
-        count+=1; body,links=fetch(s['url'])
+        if not allowed(s['url']): continue
+        if s.get('document_text') and 'related_links' in s:
+            body,links=s['document_text'],s['related_links']
+        else:
+            count+=1; body,links=fetch(s['url'])
         if len(body)<200: continue
-        s['document_text']=body; log.info('[V45] Document read chars=%s',len(body))
-        for url in links:
-            if len(queue)>=len(sources)+4: break
-            if url in seen or not allowed(url) or not re.search(r'battery|voltage|safety|disconnect|register|batterie|spannung',url,re.I): continue
+        s['document_text']=body; s['related_links']=links; log.info('[V45] Document read chars=%s',len(body))
+        for url in sorted(links,key=lambda u: not bool(re.search(r'battery%20change|high.voltage|safety|disconnect|remove%20and%20install',u,re.I))):
+            if len(queue)>=len(sources)+8: break
+            if url in seen or not allowed(url) or not re.search(r'battery|voltage|safety|disconnect|register|batterie|spannung|remove|install|replace|repair|torque|special%20tool|preliminary|tightening|ausbau|einbau|sicherheit',url,re.I): continue
             if urlsplit(url).hostname!=urlsplit(s['url']).hostname: continue
             seen.add(url); tier,name=classify(url); item=dict(url=url,tier=tier,name=name,title='',evidence=''); queue.append(item); out.append(item)
     return [s for s in out if s.get('document_text') or s.get('evidence')]

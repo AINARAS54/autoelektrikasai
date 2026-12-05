@@ -8,10 +8,10 @@ def path_for(query,vehicle):
 def lookup(query,vehicle):
     try:
         item=persistent_store.read(path_for(query,vehicle))
-        if item and time.time()-item.get('saved_at',0)<30*86400 and item.get('reviewed') and item.get('ok') and not item.get('partial') and item.get('validation_version')=='49': return item
+        if item and time.time()-item.get('saved_at',0)<30*86400 and item.get('reviewed') and item.get('ok') and not item.get('partial') and item.get('validation_version')=='50': return item
     except Exception: log.warning('[V39] Knowledge read failed')
 def save(query,vehicle,result):
-    if result.get('partial') or not result.get('reviewed') or not result.get('ok') or result.get('validation_version')!='49': return
+    if result.get('partial') or not result.get('reviewed') or not result.get('ok') or result.get('validation_version')!='50': return
     try:
         persistent_store.write(path_for(query,vehicle),dict(result,saved_at=time.time()))
         log.info('[V42] Knowledge saved')
@@ -37,7 +37,7 @@ def save_evidence(vehicle,sources):
         merged={s['url']:s for s in load_evidence(vehicle)}
         for s in sources:
             if s.get('tier')=='high' and (s.get('document_text') or s.get('evidence')):
-                merged[s['url']]={k:s[k] for k in ('url','name','title','tier','evidence','document_text') if k in s}
+                merged[s['url']]={k:s[k] for k in ('url','name','title','tier','evidence','document_text','related_links') if k in s}
         persistent_store.write(evidence_path(vehicle),dict(kind='evidence_candidates',sources=list(merged.values())[-20:],saved_at=time.time()))
         log.info('[V43] Evidence candidates saved; not a validated procedure')
     except Exception: log.warning('[V43] Evidence write failed')
