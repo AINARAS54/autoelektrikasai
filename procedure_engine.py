@@ -127,5 +127,6 @@ def answer_followup(base_dir, question, ctx, repairs=()):
     if re.search(r'kaip|kur|procedur', q):
         result = web_search_answer(query, {k: vehicle[k] for k in ("brand", "model", "year") if k in vehicle})
         if result.get("ok") and result.get("answer"):
-            return esc(result["answer"])
+            from technical_research_engine import format_result
+            return format_result(result)
     return None

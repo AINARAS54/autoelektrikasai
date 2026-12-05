@@ -329,6 +329,12 @@ def telegram_webhook():
         send_message(chat_id, procedure_answer, clean_menu())
         return jsonify({"ok": True})
 
+    from multi_intent_engine import norm
+    import re
+    if re.search(r'\b(kaip|procedura|instrukcija|surask internete)\b', norm(text)) and (ctx.get('vehicle') or {}).get('model'):
+        send_message(chat_id, verified_answer(text, ctx), clean_menu())
+        return jsonify({"ok":True})
+
     component_answer, component_markup = answer_component(BASE_DIR, text, ctx)
     if component_answer:
         send_message(chat_id, component_answer, component_markup)

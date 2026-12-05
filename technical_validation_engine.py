@@ -14,4 +14,6 @@ def verified_answer(text, ctx):
     result = web_search_answer(text, {k:vehicle[k] for k in ('brand','model','year') if k in vehicle})
     if not result.get('ok') or not result.get('sources'):
         return 'Tikslios procedūros patvirtinti nepavyko.'
-    return escape(result['answer']) + '\n\n<b>Paieškos šaltiniai:</b>\n' + '\n'.join(escape(s['url']) for s in result['sources'][:4])
+    from technical_research_engine import format_result
+    from vehicle_engine import vehicle_label
+    return '🚗 <b>'+escape(vehicle_label(vehicle))+'</b>\n\n'+format_result(result)

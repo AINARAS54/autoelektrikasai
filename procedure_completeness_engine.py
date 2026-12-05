@@ -1,0 +1,1 @@
+CHECK='Patikrink automobilio atitiktį, procedūros tikslą, pradines sąlygas, įrankius, veiksmų seką, meniu kelią, rezultatą ir patikrą. Atskirai įvertink, ar registracija tikrai susijusi su gedimu. Trūkstamų faktų neišgalvok.'
