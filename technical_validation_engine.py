@@ -13,7 +13,7 @@ def verified_answer(text, ctx):
         return 'Nurodykite automobilio markę, modelį ir metus.'
     result = web_search_answer(text, {k:vehicle[k] for k in ('brand','model','year','engine','variant','fuel','platform') if k in vehicle})
     if not result.get('ok') or not result.get('sources'):
-        return 'Tikslios procedūros patvirtinti nepavyko.'
+        return 'Tikslios procedūros patvirtinti nepavyko. '+escape(result.get('reason') or 'Nepakanka patikimų techninių duomenų.')
     from technical_research_engine import format_result
     from vehicle_engine import vehicle_label
     return '🚗 <b>'+escape(vehicle_label(vehicle))+'</b>\n\n'+format_result(result)

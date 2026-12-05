@@ -19,9 +19,25 @@ def sources_from(response):
 def merge_sources(*groups):
     return list({s['url']:s for group in groups for s in group}.values())
 
-def sufficient(sources):
-    # Count publishers, not individual videos or pages.
-    return len({s['name'].casefold() for s in sources}) >= 3 and any(s['tier']=='high' for s in sources)
+def validate_sections(verdict,sources):
+    known={s['url']:s for s in sources}
+    accepted=[]; blocked=[]; used=[]
+    for section in verdict.get('sections',[]):
+        refs=[known[u] for u in section['source_urls'] if u in known]
+        strong=any(s['tier']=='high' for s in refs)
+        status=section['status']
+        reason=section['reason']
+        if status=='verified' and (not strong or not section['safety_confirmed']):
+            status='blocked'; reason='Nepatvirtintos saugos sąlygos arba trūksta patikimo techninio šaltinio.'
+        if status=='limited' and not strong:
+            status='blocked'; reason='Trūksta patikimo techninio šaltinio.'
+        if status=='blocked' or not section['answer'].strip() or not refs:
+            blocked.append(section['title']+': '+(reason or 'Nepakanka įrodymų.'))
+            log.info('[V39.3] Section blocked: %s',reason[:250]); continue
+        accepted.append(section['title']+'\n'+('Patvirtinti faktai (ne remonto instrukcija): ' if status=='limited' else '')+section['answer'])
+        used.extend(refs)
+        if status=='limited': blocked.append(section['title']+': '+(reason or 'Procedūra nepatvirtinta.'))
+    return accepted,blocked,merge_sources(used)
 
 def research(client,model,query,vehicle):
     query=re.sub(r"\b[A-HJ-NPR-Z0-9]{17}\b", "[VIN]", query, flags=re.I)
@@ -34,28 +50,30 @@ def research(client,model,query,vehicle):
     sources=sources_from(response); answer=response.output_text; reviewed=False
     log.info('[V39.2] Primary citations=%s',len(sources))
     if not sources: return {'ok':False,'sources':[],'answer':''}
+    partial=False
     if high_risk(query):
         log.info('[V39] Second safety review started')
+        accepted=[]; blocked=[]; used=[]
         for attempt in range(2):
             verdict,second=review(client,model,query,vehicle,answer,sources)
-            second_sources=sources_from(second)
-            sources=merge_sources(sources,second_sources)
-            log.info('[V39.2] Review attempt=%s new citations=%s total=%s',attempt+1,len(second_sources),len(sources))
-            if verdict.get('approved') is True and second_sources and sufficient(sources) and verdict.get('answer','').strip():
-                answer=verdict['answer']; reviewed=True; break
-            if attempt==0:
-                log.info('[V39.2] Additional evidence search started')
-                extra=client.responses.create(model=model,tools=[{'type':'web_search_preview'}],tool_choice='required',input=[{'role':'system','content':prompt+' Atlik papildomą tikslinę paiešką: gamintojo dokumentacija ir Lemon Manuals pirmiausia. Surask nepriklausomus leidėjus, patikrink trūkstamus saugos etapus ir tikslius diagnostikos meniu. Aiškiai įvardyk nepatvirtintus faktus.'},{'role':'user','content':json.dumps(dict(query=query,vehicle=vehicle,previous=answer,sources=sources),ensure_ascii=False)}])
-                sources=merge_sources(sources,sources_from(extra)); answer += '\n\n'+extra.output_text
-        if not reviewed:
-            log.warning('[V39.2] Evidence or safety review insufficient')
-            return {'ok':False,'sources':sources,'answer':''}
-    result={'ok':bool(answer),'answer':answer,'sources':sources,'reviewed':reviewed,'validation_version':'39.2'}
-    if reviewed and all(vehicle.get(k) for k in ('brand','model','year')) and any(s['tier']=='high' for s in sources) and not re.search(r'\bvin\b|gedimas liko|pakeiciau',query.casefold()): save(query,vehicle,result)
+            sources=merge_sources(sources,sources_from(second))
+            accepted,blocked,used=validate_sections(verdict,sources)
+            log.info('[V39.3] Review attempt=%s accepted=%s blocked=%s citations=%s',attempt+1,len(accepted),len(blocked),len(sources))
+            if accepted or attempt==1: break
+            log.info('[V39.3] Targeted evidence search started')
+            answer += '\nTrūkstami įrodymai: '+ '; '.join(blocked)
+        if not accepted:
+            return {'ok':False,'sources':sources,'answer':'','reason':'; '.join(blocked) or 'Nepavyko patikimai įvertinti procedūros.'}
+        partial=bool(blocked)
+        answer='\n\n'.join(accepted)
+        if blocked: answer+='\n\nNepatvirtinta – šių veiksmų neatlikite pagal šį atsakymą:\n'+'\n'.join(blocked)
+        sources=used; reviewed=True
+    result={'ok':bool(answer),'answer':answer,'sources':sources,'reviewed':reviewed,'partial':partial,'validation_version':'39.3'}
+    if reviewed and not partial and all(vehicle.get(k) for k in ('brand','model','year')) and any(s['tier']=='high' for s in sources) and not re.search(r'\bvin\b|gedimas liko|pakeiciau',query.casefold()): save(query,vehicle,result)
     log.info('[V39] Search complete: sources=%s reviewed=%s',len(sources),reviewed)
     return result
 def format_result(result):
-    if not result.get('ok'): return 'Tikslios procedūros patvirtinti nepavyko: nepakanka patikimų techninių šaltinių arba saugos informacijos.'
+    if not result.get('ok'): return 'Tikslios procedūros patvirtinti nepavyko. '+escape(result.get('reason') or 'Nepakanka patikimų techninių šaltinių arba saugos informacijos.')
     links=[]
     for s in result.get('sources',[])[:10]:
         links.append('<a href="'+escape(s['url'],quote=True)+'">'+escape(s.get('name') or urlsplit(s['url']).hostname or 'Šaltinis')+'</a>')
