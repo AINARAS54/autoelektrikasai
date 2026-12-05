@@ -2,6 +2,9 @@ import os
 import json
 import logging
 import datetime
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import requests
@@ -47,6 +50,9 @@ OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
 OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4.1-mini")
 BASE_DIR = Path(__file__).parent
 app = Flask(__name__)
+_update_lock = threading.Lock()
+_seen_updates = {}
+_update_pool = ThreadPoolExecutor(max_workers=1)
 
 START_TEXT = """🚗 <b>AutoElektrikas AI</b>
 
@@ -177,12 +183,34 @@ def handle_new_diagnostic(chat_id: str):
 
 @app.route("/", methods=["GET"])
 def health():
-    return jsonify({"status":"ok","service":"AutoElektrikas AI V38","architecture":"vehicle_profile_first","time":datetime.datetime.now(datetime.UTC).isoformat()})
+    return jsonify({"status":"ok","service":"AutoElektrikas AI V41","architecture":"vehicle_profile_first","time":datetime.datetime.now(datetime.UTC).isoformat()})
 
 @app.route("/telegram-webhook", methods=["POST"])
 def telegram_webhook():
     update = request.get_json(silent=True) or {}
+    uid = update.get("update_id")
+    if not isinstance(uid, int):
+        return jsonify({"ok":True})
+    with _update_lock:
+        now = time.monotonic()
+        for key in list(_seen_updates):
+            if now - _seen_updates[key] > 86400:
+                del _seen_updates[key]
+        if uid in _seen_updates:
+            logger.info("[V41] Duplicate update ignored: %s", uid)
+            return jsonify({"ok":True})
+        _seen_updates[uid] = now
+        _update_pool.submit(_process_update, update)
+    return jsonify({"ok":True})
 
+def _process_update(update):
+    with app.app_context():
+        try:
+            _handle_update(update)
+        except Exception:
+            logger.exception("[V41] Update processing failed")
+
+def _handle_update(update):
     callback = update.get("callback_query")
     if callback:
         if callback.get("id"):
