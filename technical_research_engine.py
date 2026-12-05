@@ -69,8 +69,8 @@ def research_task(client,model,query,vehicle,task_id="general"):
         if not accepted:
             return {'ok':False,'sources':sources,'answer':'','reason':'Nepakanka patvirtintų techninių įrodymų arba saugos sąlygų.'}
         partial=bool(blocked)
-        answer='\n\n'.join(accepted)
-        if blocked: answer+='\n\nNepatvirtinta – šių veiksmų neatlikite pagal šį atsakymą:\n'+'\n'.join(blocked)
+        answer='\n\n'.join(dict.fromkeys(accepted))
+        if blocked: answer+='\n\nNepatvirtinta – šių veiksmų neatlikite pagal šį atsakymą:\n'+'\n'.join(dict.fromkeys(blocked))
         sources=used; reviewed=True
     result={'ok':bool(answer),'answer':answer,'sources':sources,'reviewed':reviewed,'partial':partial,'validation_version':'42'}
     if reviewed and not partial and all(vehicle.get(k) for k in ('brand','model','year')) and any(s['tier']=='high' for s in sources) and not re.search(r'\bvin\b|gedimas liko|pakeiciau',query.casefold()): save(query,vehicle,result)
@@ -95,8 +95,8 @@ def research(client,model,query,vehicle):
             blocked.append(description+': '+(result.get('reason') or 'Nepakanka patvirtintų duomenų.'))
     if not answers:
         return {'ok':False,'answer':'','sources':[],'reason':'Nepavyko patvirtinti keitimo ir registravimo procedūrų.'}
-    if blocked: answers.append('Nepatvirtinta – neatlikite šių veiksmų pagal šį atsakymą:\n'+'\n'.join(blocked))
-    return {'ok':True,'answer':'\n\n'.join(answers),'sources':sources,'partial':partial or bool(blocked),'reviewed':reviewed,'validation_version':'42'}
+    if blocked: answers.append('Nepatvirtinta – neatlikite šių veiksmų pagal šį atsakymą:\n'+'\n'.join(dict.fromkeys(blocked)))
+    return {'ok':True,'answer':'\n\n'.join(dict.fromkeys(answers)),'sources':sources,'partial':partial or bool(blocked),'reviewed':reviewed,'validation_version':'42'}
 
 def source_label(s):
     name=s.get('name') or urlsplit(s['url']).hostname or 'Šaltinis'

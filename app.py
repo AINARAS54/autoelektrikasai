@@ -11,7 +11,7 @@ import requests
 from flask import Flask, request, jsonify
 from dotenv import load_dotenv
 
-from response_formatter import clean_telegram_text
+from response_formatter import clean_telegram_text, split_telegram_html
 from vehicle_engine import detect_vehicle, vehicle_label
 from vin_decoder_engine import decode_vin, merge_decoded_vehicle, vin_message
 from intent_engine import detect_intent
@@ -80,10 +80,20 @@ def telegram_api(method: str, payload: dict):
 
 def send_message(chat_id, text, reply_markup=None):
     text = clean_telegram_text(text or "Atsakymo paruošti nepavyko.")
-    payload = {"chat_id":chat_id,"text":text,"parse_mode":"HTML","disable_web_page_preview":True}
-    if reply_markup:
-        payload["reply_markup"] = reply_markup
-    return telegram_api("sendMessage", payload)
+    chunks = split_telegram_html(text)
+    if not chunks:
+        chunks = ["Atsakymo paruošti nepavyko."]
+    result = None
+    for i, chunk in enumerate(chunks):
+        payload = {"chat_id":chat_id,"text":chunk,"parse_mode":"HTML","disable_web_page_preview":True}
+        if reply_markup and i == len(chunks)-1:
+            payload["reply_markup"] = reply_markup
+        result = telegram_api("sendMessage", payload)
+        if not result or not result.get("ok"):
+            logger.error("[V42.1] Delivery failed part=%s/%s", i+1, len(chunks))
+            return result
+    logger.info("[V42.1] Delivered parts=%s", len(chunks))
+    return result
 
 def send_document(chat_id, file_path: str, caption: str = "", reply_markup=None):
     if not BOT_TOKEN:
@@ -350,6 +360,7 @@ def _handle_update(update):
     # biblioteką. Pvz. „kaip patikrinti 12 V akumuliatorių“ yra procedūra,
     # o ne modelio specifinės komponento vietos užklausa.
     if requires_evidence(text):
+        send_message(chat_id, "Analizuoju…")
         send_message(chat_id, verified_answer(text, ctx), clean_menu())
         return jsonify({"ok":True})
     procedure_answer = answer_procedure(BASE_DIR, text, ctx)
@@ -360,6 +371,7 @@ def _handle_update(update):
     from multi_intent_engine import norm
     import re
     if re.search(r'\b(kaip|procedura|instrukcija|surask internete)\b', norm(text)) and (ctx.get('vehicle') or {}).get('model'):
+        send_message(chat_id, "Analizuoju…")
         send_message(chat_id, verified_answer(text, ctx), clean_menu())
         return jsonify({"ok":True})
 
