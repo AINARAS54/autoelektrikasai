@@ -39,9 +39,10 @@ def fetch(url):
             return '\n'.join(parser.parts)[:24000],[urljoin(url,x) for x in parser.links]
     except Exception as exc: log.info('[V45] Document unavailable: %s',type(exc).__name__); return '',[]
 def enrich(sources,limit=5):
-    out=[dict(s) for s in sources]; seen={s['url'] for s in out}; queue=list(out); count=0
-    for s in queue:
-        if count>=limit: break
+    out=[dict(s) for s in sources]; seen={s['url'] for s in out}; queue=list(out); count=0; discovered=0
+    while queue:
+        s=queue.pop(0)
+        if count>=limit and not (s.get('document_text') and 'related_links' in s): continue
         if not allowed(s['url']): continue
         if s.get('document_text') and 'related_links' in s:
             body,links=s['document_text'],s['related_links']
@@ -50,8 +51,8 @@ def enrich(sources,limit=5):
         if len(body)<200: continue
         s['document_text']=body; s['related_links']=links; log.info('[V45] Document read chars=%s',len(body))
         for url in sorted(links,key=lambda u: not bool(re.search(r'battery%20change|high.voltage|safety|disconnect|remove%20and%20install',u,re.I))):
-            if len(queue)>=len(sources)+8: break
+            if discovered>=8: break
             if url in seen or not allowed(url) or not re.search(r'battery|voltage|safety|disconnect|register|batterie|spannung|remove|install|replace|repair|torque|special%20tool|preliminary|tightening|ausbau|einbau|sicherheit',url,re.I): continue
             if urlsplit(url).hostname!=urlsplit(s['url']).hostname: continue
-            seen.add(url); tier,name=classify(url); item=dict(url=url,tier=tier,name=name,title='',evidence=''); queue.append(item); out.append(item)
+            seen.add(url); tier,name=classify(url); item=dict(url=url,tier=tier,name=name,title='',evidence=''); queue.insert(0,item); out.append(item); discovered+=1
     return [s for s in out if s.get('document_text') or s.get('evidence')]
