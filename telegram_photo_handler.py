@@ -1,5 +1,4 @@
 import logging
-import uuid
 from pathlib import Path
 
 import requests
@@ -60,7 +59,7 @@ def handle_photo_or_document(*, bot_token: str, message: dict, chat_id: str, bas
     if not file_info or not file_info.get("file_path"):
         return {"handled": True, "text": "Nuotraukos nepavyko gauti iš Telegram.", "vision_result": None}
 
-    local_path = base_dir / "uploads" / str(chat_id) / (uuid.uuid4().hex + "_" + Path(filename).name)
+    local_path = base_dir / "uploads" / str(chat_id) / (str(message.get("message_id") or __import__("uuid").uuid4().hex) + "_" + Path(filename).name)
 
     ok = download_telegram_file(bot_token, file_info["file_path"], local_path)
     if not ok:
