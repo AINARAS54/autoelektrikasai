@@ -149,7 +149,11 @@ def clean_menu():
 def component_keyboard_or_menu(ctx: dict):
     vehicle = ctx.get("vehicle") if isinstance(ctx.get("vehicle"), dict) else {}
     if str(vehicle.get("brand", "")).lower() == "bmw" and str(vehicle.get("model", "")).lower().replace(" ", "") == "i3":
-        return component_keyboard()
+        try:
+            return component_keyboard(BASE_DIR, ctx) or clean_menu()
+        except Exception:
+            logger.exception("[V56] Component menu failed")
+            return clean_menu()
     return clean_menu()
 
 def fallback_ai_answer(text: str, ctx: dict) -> str:
@@ -193,7 +197,7 @@ def handle_new_diagnostic(chat_id: str):
 
 @app.route("/", methods=["GET"])
 def health():
-    return jsonify({"status":"ok","service":"AutoElektrikas AI V41","architecture":"vehicle_profile_first","time":datetime.datetime.now(datetime.UTC).isoformat()})
+    return jsonify({"status":"ok","service":"AutoElektrikas AI V56","architecture":"vehicle_profile_first","time":datetime.datetime.now(datetime.UTC).isoformat()})
 
 @app.route("/telegram-webhook", methods=["POST"])
 def telegram_webhook():
@@ -218,7 +222,11 @@ def _process_update(update):
         try:
             _handle_update(update)
         except Exception:
-            logger.exception("[V41] Update processing failed")
+            logger.exception("[V56] Update processing failed")
+            msg = update.get("message") or (update.get("callback_query") or {}).get("message") or {}
+            chat_id = msg.get("chat", {}).get("id")
+            if chat_id:
+                send_message(chat_id, "Nepavyko užbaigti analizės. Bandykite dar kartą.", clean_menu())
 
 def _handle_update(update):
     callback = update.get("callback_query")
@@ -270,11 +278,17 @@ def _handle_update(update):
         return jsonify({"ok":True})
 
     if message.get("photo") or message.get("document"):
+        send_message(chat_id, "Analizuoju…")
         previous_ctx = load_context(BASE_DIR, chat_id)
         active_before_upload = has_active_diagnostic(previous_ctx)
         answer, ctx_extra = handle_vehicle_photo(BASE_DIR, BOT_TOKEN, chat_id, message)
         updated_ctx = previous_ctx
         if ctx_extra:
+            vision = ctx_extra.get("_vision_result") or {}
+            if vision.get("ok"):
+                evidence = list(previous_ctx.get("uploaded_diagnostics") or [])
+                evidence.append(vision)
+                ctx_extra["uploaded_diagnostics"] = evidence[-20:]
             context_payload = {k: v for k, v in ctx_extra.items() if not str(k).startswith("_")}
             if context_payload:
                 updated_ctx = update_context(BASE_DIR, chat_id, "Įkeltas dokumentas", context_payload)
@@ -289,9 +303,9 @@ def _handle_update(update):
                     confidence="user_uploaded",
                 )
                 if stored.get("ok"):
-                    answer += "\n\n📚 Failas įtrauktas į šio automobilio techninę biblioteką."
+                    logger.info("[V56] Uploaded file registered")
         if active_before_upload:
-            answer += "\n\n✅ Ankstesnis gedimo aprašymas išsaugotas – diagnostika tęsiama toje pačioje sesijoje."
+            
             send_message(chat_id, answer, component_keyboard_or_menu(updated_ctx))
         else:
             answer += "\n\nDabar apibūdinkite gedimą."
