@@ -21,7 +21,7 @@ Grąžink tik JSON, be papildomo teksto.
 
 JSON formatas:
 {
-  "document_type": "registration_document | dashboard | obd_scanner | multimeter | unknown",
+  "document_type": "registration_document | dashboard | obd_scanner | diagnostic_report | service_report | wiring_diagram | technical_document | multimeter | unknown",
   "vehicle": {
     "brand": null,
     "model": null,
@@ -52,6 +52,7 @@ JSON formatas:
 }
 
 Taisyklės:
+- VIN buvimas nereiškia registracijos dokumento. Klaidų ataskaita yra diagnostic_report, serviso atstatymo ekranas service_report. obd.details elementai: {"code": "", "module": null, "description": null, "status": null}. Serviso pranešimus įrašyk į notes.
 - Diagnostikos ataskaitose ištrauk visus kodus, jų aprašymus, modulius ir būsenas į obd.details.
 - Jei nematai duomens, rašyk null.
 - VIN turi būti 17 simbolių, jei matomas.
@@ -73,6 +74,7 @@ def analyze_vehicle_image(image_path: str) -> dict:
         return {"ok": False, "error": "OPENAI_API_KEY arba OpenAI biblioteka nenustatyta"}
 
     try:
+        extracted = ""
         path = Path(image_path)
         if path.suffix.lower() == ".pdf":
             import fitz
@@ -109,6 +111,13 @@ def analyze_vehicle_image(image_path: str) -> dict:
             raw = raw.replace("json", "", 1).strip()
 
         data = json.loads(raw)
+        from diagnostic_document_engine import parse_report, records
+        parsed = parse_report(extracted)
+        if parsed:
+            data["document_type"] = "diagnostic_report"
+            data["obd"] = {"details": parsed, "codes": sorted({r["code"] for r in parsed})}
+        elif records(data):
+            data["document_type"] = "diagnostic_report"
         data["ok"] = True
         return data
 

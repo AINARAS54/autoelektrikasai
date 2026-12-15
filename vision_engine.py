@@ -1,3 +1,5 @@
+from diagnostic_document_engine import is_diagnostic, format_report
+
 def handle_vehicle_photo(base_dir, bot_token, chat_id, message):
     try:
         from telegram_photo_handler import handle_photo_or_document
@@ -12,6 +14,10 @@ def handle_vehicle_photo(base_dir, bot_token, chat_id, message):
         "_uploaded_file": result.get("local_path"),
         "_vision_result": vision,
     }
+    if vehicle:
+        extra["vehicle"] = vehicle
+    if is_diagnostic(vision):
+        return format_report(vision), extra
     if vehicle:
         extra["vehicle"] = vehicle
         car = " ".join([str(x) for x in [vehicle.get("brand"), vehicle.get("model"), vehicle.get("year")] if x]).strip()

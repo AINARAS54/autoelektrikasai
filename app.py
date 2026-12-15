@@ -1,3 +1,4 @@
+from diagnostic_document_engine import is_diagnostic, session_evidence, records
 import os
 import json
 import logging
@@ -286,9 +287,11 @@ def _handle_update(update):
         if ctx_extra:
             vision = ctx_extra.get("_vision_result") or {}
             if vision.get("ok"):
-                evidence = list(previous_ctx.get("uploaded_diagnostics") or [])
+                evidence = session_evidence(previous_ctx, vision) if is_diagnostic(vision) else list(previous_ctx.get("uploaded_diagnostics") or [])
                 evidence.append(vision)
                 ctx_extra["uploaded_diagnostics"] = evidence[-20:]
+                if is_diagnostic(vision):
+                    ctx_extra["active_diagnostic"] = True
             context_payload = {k: v for k, v in ctx_extra.items() if not str(k).startswith("_")}
             if context_payload:
                 updated_ctx = update_context(BASE_DIR, chat_id, "Įkeltas dokumentas", context_payload)
@@ -304,7 +307,15 @@ def _handle_update(update):
                 )
                 if stored.get("ok"):
                     logger.info("[V56] Uploaded file registered")
-        if active_before_upload:
+        if ctx_extra and is_diagnostic(ctx_extra.get("_vision_result") or {}):
+            current = ctx_extra["_vision_result"]
+            prior = session_evidence(previous_ctx, current)
+            question = "Išanalizuok naujausią diagnostikos ataskaitą ir ankstesnius tos sesijos diagnostikos duomenis. Prioritetai, galimos priežastys, pasekminiai kodai, konkretūs saugūs tolesni patikrinimai. Būsenų nespėliok. Skirtingų skenavimų nelaikyk vienalaikiais. HV gedimų atveju nesiūlyk atidaryti HV sistemos ar apeiti apsaugų. Naujausi įrašai: " + json.dumps(records(current), ensure_ascii=False) + " Pranešimai: " + json.dumps(current.get("notes") or [], ensure_ascii=False)
+            analysis = fallback_ai_answer(question, updated_ctx)
+            answer += "\n\n<b>Diagnostikos vertinimas</b>\n" + analysis
+            updated_ctx = update_context(BASE_DIR, chat_id, "Diagnostikos ataskaita", {"diagnostic_result": {"text": analysis}, "active_diagnostic": True})
+            send_message(chat_id, answer, component_keyboard_or_menu(updated_ctx))
+        elif active_before_upload:
             
             send_message(chat_id, answer, component_keyboard_or_menu(updated_ctx))
         else:
